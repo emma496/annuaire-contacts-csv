@@ -27,6 +27,6 @@ suppression du conteneur.
 3. **Deploy** : pull de l'image, démarrage avec volume, vérification sur le port 5000
 
 ## Captures d'écran
-![Pipeline](docs/pipeline.png)
-![Registre](docs/registry.png)
-![Application](docs/app.png)
+![Pipeline](docs/pipeline.PNG)
+![Registre](docs/registry.PNG)
+![Application](docs/app.PNG)
