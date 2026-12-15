@@ -1,0 +1,90 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build & Push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lowercase image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:latest
+            ${{ env.IMAGE }}:${{ github.sha }}
+
+  test:
+    name: Test (pytest)
+    runs-on: ubuntu-latest
+    needs: build
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: pytest -v
+
+  deploy:
+    name: Deploy
+    runs-on: ubuntu-latest
+    needs: test
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Lowercase image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull image
+        run: docker pull ${{ env.IMAGE }}:${{ github.sha }}
+
+      - name: Run container with persistent volume
+        run: |
+          docker volume create contacts_data
+          docker run -d --name annuaire -p 5000:5000 \
+            -v contacts_data:/data \
+            ${{ env.IMAGE }}:${{ github.sha }}
+
+      - name: Verify the app is up on port 5000
+        run: |
+          for i in $(seq 1 20); do
+            if curl -fsS http://localhost:5000/ > /dev/null; then
+              echo "Application is up"; exit 0
+            fi
+            echo "Waiting ($i/20)..."; sleep 2
+          done
+          docker logs annuaire
+          exit 1
+
+      - name: Cleanup
+        if: always()
+        run: docker rm -f annuaire || true
